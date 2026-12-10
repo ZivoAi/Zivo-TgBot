@@ -46,8 +46,8 @@ export class CoreTutorClient {
     const result = await this.request('/api/ai/internal/telegram/link', { ...identity, code });
     if (result.confirmationRequired !== true) throw new CoreTutorError('Linking was not confirmed.');
   }
-  async chat(identity: PrivateIdentity, updateId: string, message: string) {
-    const result = await this.request('/api/ai/internal/telegram/chat', { ...identity, updateId, message });
+  async chat(identity: PrivateIdentity, updateId: string, message: string, language?: 'en'|'sn'|'nd') {
+    const result = await this.request('/api/ai/internal/telegram/chat', { ...identity, updateId, message, ...(language ? {language} : {}) });
     if (typeof result.reply !== 'string' || !result.reply.trim()) throw new CoreTutorError('No Zivo AI answer was confirmed.');
     const notice = result.curriculumCoverage === 'unverified'
       ? '\n\nCurriculum source documents have not been verified for this reply.' : '';
