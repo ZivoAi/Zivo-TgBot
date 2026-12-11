@@ -1,6 +1,7 @@
 import { Context, Bot } from 'grammy';
 import { logger } from '../logger';
 import { CoreTutorClient, CoreTutorError, PrivateIdentity } from '../clients/core-tutor';
+import { parseTutorQuestion, tutorLanguageHelp } from './tutor-language';
 
 export class TelegramWebhookHandler {
   private bot: Bot;
@@ -20,21 +21,16 @@ export class TelegramWebhookHandler {
       await ctx.reply('Zivo AI private tutoring: open your ZivoPal profile → Connections to generate a linking code. Send /link CODE here, then return to ZivoPal to confirm the matching Telegram ID. Use /identity to check that ID. After confirmation, send a written question. Voice, files and assignments are not connected here yet. Disconnect in ZivoPal at any time.');
     });
     this.bot.command('language', async ctx => {
-      if (!this.identity(ctx)) return;
-      if (process.env.ZIVO_LANGUAGE_ENABLED !== 'true') { await ctx.reply('Language selection is not enabled yet.'); return; }
-      const requested = String(ctx.match ?? '').trim().toLowerCase();
-      if (!requested) {
-        await ctx.reply('Choose the language of your next written question: /language en, /language sn or /language nd followed by your question. For persistent preferences, use ZivoPal language settings.');
-        return;
-      }
-      const match = /^(en|sn|nd)\\s+([\\s\\S]+)$/.exec(requested);
-      if (!match) { await ctx.reply('Use /language en, sn or nd followed by a question.'); return; }
-      const original = String(ctx.match ?? '').trim();
-      const question = original.slice(match[1].length).trim();
       const identity = this.identity(ctx);
       if (!identity) return;
+      if (process.env.ZIVO_LANGUAGE_ENABLED !== 'true') { await ctx.reply('Language selection is not enabled yet.'); return; }
+      const request = parseTutorQuestion(String(ctx.match ?? ''));
+      if (!request) {
+        await ctx.reply(tutorLanguageHelp(ctx.from?.language_code));
+        return;
+      }
       try {
-        await ctx.reply(await this.core.chat(identity, String(ctx.update.update_id), question, match[1] as 'en'|'sn'|'nd'));
+        await ctx.reply(await this.core.chat(identity, String(ctx.update.update_id), request.question, request.locale));
       } catch (error) {
         await ctx.reply(error instanceof CoreTutorError ? error.message : 'Zivo AI is unavailable.');
       }

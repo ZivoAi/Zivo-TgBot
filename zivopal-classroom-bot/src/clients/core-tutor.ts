@@ -30,6 +30,12 @@ export class CoreTutorClient {
           : 'Send a written question of 1–4000 characters.');
         if (response.status === 402) throw new CoreTutorError('Your school subscription is required. Check access in ZivoPal.');
         if (response.status === 403) throw new CoreTutorError('Link and confirm your Telegram account in ZivoPal, or check your account access.');
+        if (response.status === 409) {
+          const failure: unknown = await response.json().catch(() => null);
+          if (failure && typeof failure === 'object' && 'code' in failure && failure.code === 'LANGUAGE_UNAVAILABLE') {
+            throw new CoreTutorError('This response language is unavailable. Choose another language or check ZivoPal settings.');
+          }
+        }
         if (response.status === 409 || response.status === 429) throw new CoreTutorError('Please wait for the previous request, then send a new message if needed.');
         throw new CoreTutorError('Zivo AI could not confirm this request. Check ZivoPal and try again later.');
       }
@@ -56,7 +62,7 @@ export class CoreTutorClient {
     const budget = 4000 - notice.length - review.length;
     const marker = '\n\nSubject references (curriculum alignment unverified):\n';
     const at = result.reply.lastIndexOf(marker);
-    if (at < 0) return result.reply.slice(0, budget) + notice + review;
+    if (at < 0) return result.reply.slice(0, budget).replace(/[\uD800-\uDBFF]$/, '') + notice + review;
     const attribution = result.reply.slice(at);
     // Attribution must survive Telegram's message limit. Never silently drop it.
     if (attribution.length > 2000) throw new CoreTutorError('This answer cannot be delivered safely in Telegram. Use ZivoPal instead.');
