@@ -1,7 +1,7 @@
 import { Context, Bot } from 'grammy';
 import { logger } from '../logger';
 import { CoreTutorClient, CoreTutorError, PrivateIdentity } from '../clients/core-tutor';
-import { parseTutorQuestion, tutorLanguageHelp } from './tutor-language';
+import { parseTutorQuestion, telegramTutorLocale, tutorCopy, tutorLanguageHelp } from './tutor-language';
 
 export class TelegramWebhookHandler {
   private bot: Bot;
@@ -18,7 +18,9 @@ export class TelegramWebhookHandler {
   private setupHandlers(): void {
     this.bot.command(['start', 'help'], async ctx => {
       if (ctx.chat.type !== 'private') return;
-      await ctx.reply('Zivo AI private tutoring: open your ZivoPal profile → Connections to generate a linking code. Send /link CODE here, then return to ZivoPal to confirm the matching Telegram ID. Use /identity to check that ID. After confirmation, send a written question. Voice, files and assignments are not connected here yet. Disconnect in ZivoPal at any time.');
+      const locale = this.interfaceLocale(ctx);
+      const help = tutorCopy[locale].help;
+      await ctx.reply(process.env.ZIVO_LANGUAGE_ENABLED === 'true' ? help + '\n\n' + tutorLanguageHelp(locale) : help);
     });
     this.bot.command('language', async ctx => {
       const identity = this.identity(ctx);
@@ -32,28 +34,28 @@ export class TelegramWebhookHandler {
       try {
         await ctx.reply(await this.core.chat(identity, String(ctx.update.update_id), request.question, request.locale));
       } catch (error) {
-        await ctx.reply(error instanceof CoreTutorError ? error.message : 'Zivo AI is unavailable.');
+        await ctx.reply(this.tutorError(ctx, error, 'aiUnavailable'));
       }
     });
     this.bot.command('identity', async ctx => {
       if (ctx.chat.type !== 'private') return;
-      await ctx.reply(`Your Telegram ID is ${ctx.from?.id}. Confirm only this ID in your own ZivoPal account.`);
+      await ctx.reply(tutorCopy[this.interfaceLocale(ctx)].identity.replace('{id}', String(ctx.from?.id)));
     });
     this.bot.command('link', async ctx => {
       const identity = this.identity(ctx);
       if (!identity) return;
       const code = String(ctx.match ?? '').trim();
       if (!/^[A-Za-z0-9_-]{43}$/.test(code)) {
-        await ctx.reply('Use /link followed by the current code from your own ZivoPal profile. Never send your password or login token.');
+        await ctx.reply(tutorCopy[this.interfaceLocale(ctx)].badCode);
         return;
       }
       try {
         await this.core.link(identity, code);
       } catch (error) {
-        await ctx.reply(error instanceof CoreTutorError ? error.message : 'Linking is unavailable.');
+        await ctx.reply(this.tutorError(ctx, error, 'linkUnavailable'));
         return;
       }
-      await ctx.reply(`Return to ZivoPal and confirm Telegram ID ${identity.telegramUserId}. This code alone has not activated access.`);
+      await ctx.reply(tutorCopy[this.interfaceLocale(ctx)].confirm.replace('{id}', identity.telegramUserId));
     });
     this.bot.on('message:text', async ctx => {
       const identity = this.identity(ctx);
@@ -62,15 +64,24 @@ export class TelegramWebhookHandler {
       try {
         reply = await this.core.chat(identity, String(ctx.update.update_id), ctx.message.text);
       } catch (error) {
-        await ctx.reply(error instanceof CoreTutorError ? error.message : 'Zivo AI is unavailable.');
+        await ctx.reply(this.tutorError(ctx, error, 'aiUnavailable'));
         return;
       }
       await ctx.reply(reply); // Plain text, never untrusted HTML/Markdown.
     });
     this.bot.on('message', async ctx => {
       if (!this.identity(ctx)) return;
-      await ctx.reply('This connection currently supports written questions only. Voice, file submissions and private assessment results are not connected yet.');
+      await ctx.reply(tutorCopy[this.interfaceLocale(ctx)].writtenOnly);
     });
+  }
+
+  private interfaceLocale(ctx: Context) {
+    return process.env.ZIVO_LANGUAGE_ENABLED === 'true' ? telegramTutorLocale(ctx.from?.language_code) : 'en';
+  }
+
+  private tutorError(ctx: Context, error: unknown, fallback: 'aiUnavailable' | 'linkUnavailable') {
+    const locale = this.interfaceLocale(ctx);
+    return locale === 'en' && error instanceof CoreTutorError ? error.message : tutorCopy[locale][fallback];
   }
 
   private identity(ctx: Context): PrivateIdentity | null {
