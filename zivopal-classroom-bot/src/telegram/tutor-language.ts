@@ -8,10 +8,18 @@ export function parseTutorQuestion(value: string): { locale: TutorLocale; questi
   return { locale: match[1].toLowerCase() as TutorLocale, question };
 }
 
+export function parseTutorPreference(value: string): {locale:TutorLocale|null} | undefined {
+  const input=value.trim().toLowerCase();
+  if (input==='default') return {locale:null};
+  const code=tutorLocales.find(locale=>input===locale||input===locale+'-zw');
+  return code ? {locale:code} : undefined;
+}
+export const tutorLocaleNames: Record<TutorLocale,string>={en:'English',sn:'ChiShona',nd:'isiNdebele'};
+
 const instructions = {
-  en: 'Use /language en, /language sn or /language nd followed by your question. For future questions, set your preference in ZivoPal.',
-  sn: 'Nyora /language en, /language sn kana /language nd uchiteverwa nemubvunzo wako. Sarudza mutauro waunoda muZivoPal kuti ushandiswe pamibvunzo inotevera.',
-  nd: 'Bhala /language en, /language sn kumbe /language nd ulandelise ngombuzo wakho. Khetha ulimi olufunayo kuZivoPal ukuze lusetshenziswe emibuzweni elandelayo.',
+  en: 'Use /language en, /language sn or /language nd to save your ZivoPal AI response preference. Add a question after the code to use it just once. Use /language default to restore the inherited preference. Change menu language in ZivoPal.',
+  sn: 'Nyora /language en, /language sn kana /language nd kuti uchengete mutauro wemhinduro dzeAI muZivoPal. Kana ukawedzera mubvunzo, mutauro wacho unoshandiswa kamwe chete. Nyora /language default kuti udzore marongero akatarwa. Mutauro wemenyu unosarudzwa muZivoPal.',
+  nd: 'Bhala /language en, /language sn kumbe /language nd ukuze ugcine ulimi lwezimpendulo ze-AI kuZivoPal. Nxa ulandelisa ngombuzo, ulimi lusetshenziswa kanye kuphela. Bhala /language default ukubuyisela ulimi oluhleliweyo. Ulimi lwemenyu lukhethwa kuZivoPal.',
 };
 
 export function telegramTutorLocale(tag: string | undefined): TutorLocale {
@@ -32,6 +40,7 @@ export const tutorCopy = {
     writtenOnly: 'This connection currently supports written questions only. Voice, file submissions and private assessment results are not connected yet.',
     aiUnavailable: 'Zivo AI is unavailable.',
     linkUnavailable: 'Linking is unavailable.',
+    preferenceSaved: 'Your ZivoPal AI response preference was saved. Effective response language: {language}.',
   },
   sn: {
     help: 'Kuti ushandise Zivo AI pano uri wega, vhura mbiri yako muZivoPal → Connections ugadzire kodhi yekubatanidza. Tumira /link CODE pano, wozodzokera kuZivoPal kunosimbisa nhamba yako yeTelegram. Shandisa /identity kuona nhamba iyoyo. Kana wasimbisa, tumira mubvunzo wakanyorwa. Unogona kubvisa kubatana uku muZivoPal chero nguva.',
@@ -41,6 +50,7 @@ export const tutorCopy = {
     writtenOnly: 'Pano unogona kutumira mibvunzo yakanyorwa chete. Shandisa ZivoPal kune mamwe mabasa.',
     aiUnavailable: 'Zivo AI haisi kuwanikwa pari zvino. Edza zvakare, kana tarisa kubatana kwako muZivoPal.',
     linkUnavailable: 'Kubatanidza hakusi kuwanikwa pari zvino. Tarisa kodhi yako muZivoPal woedza zvakare.',
+    preferenceSaved: 'Mutauro wemhinduro dzeAI wachengetwa muZivoPal. Mutauro unoshandiswa pari zvino: {language}.',
   },
   nd: {
     help: 'Ukuze usebenzise iZivo AI lapha uwedwa, vula iphrofayili yakho kuZivoPal → Connections uthole ikhodi yokuxhumanisa. Thumela /link CODE lapha, ubuyele kuZivoPal uqinisekise inombolo yakho yeTelegram. Sebenzisa /identity ukuze uyibone. Ngemva kokuqinisekisa, thumela umbuzo obhaliweyo. Ungasusa ukuxhumana lokhu kuZivoPal loba nini.',
@@ -50,5 +60,6 @@ export const tutorCopy = {
     writtenOnly: 'Lapha ungathumela imibuzo ebhaliweyo kuphela. Sebenzisa iZivoPal ukwenza eminye imisebenzi.',
     aiUnavailable: 'IZivo AI ayitholakali khathesi. Zama futhi kumbe ukhangele ukuxhumana kwakho kuZivoPal.',
     linkUnavailable: 'Ukuxhumanisa akutholakali khathesi. Khangela ikhodi yakho kuZivoPal ubusuzama futhi.',
+    preferenceSaved: 'Ukukhetha ulimi lwezimpendulo ze-AI kugciniwe kuZivoPal. Ulimi olusetshenziswayo khathesi: {language}.',
   },
 };

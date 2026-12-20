@@ -1,7 +1,7 @@
 import { Context, Bot } from 'grammy';
 import { logger } from '../logger';
 import { CoreTutorClient, CoreTutorError, PrivateIdentity } from '../clients/core-tutor';
-import { parseTutorQuestion, telegramTutorLocale, tutorCopy, tutorLanguageHelp } from './tutor-language';
+import { parseTutorQuestion, parseTutorPreference, tutorLocaleNames, tutorCopy, tutorLanguageHelp, type TutorLocale } from './tutor-language';
 
 export class TelegramWebhookHandler {
   private bot: Bot;
@@ -17,8 +17,8 @@ export class TelegramWebhookHandler {
    */
   private setupHandlers(): void {
     this.bot.command(['start', 'help'], async ctx => {
-      if (ctx.chat.type !== 'private') return;
-      const locale = this.interfaceLocale(ctx);
+      if (!this.identity(ctx)) return;
+      const locale = await this.interfaceLocale(ctx);
       const help = tutorCopy[locale].help;
       await ctx.reply(process.env.ZIVO_LANGUAGE_ENABLED === 'true' ? help + '\n\n' + tutorLanguageHelp(locale) : help);
     });
@@ -28,34 +28,41 @@ export class TelegramWebhookHandler {
       if (process.env.ZIVO_LANGUAGE_ENABLED !== 'true') { await ctx.reply('Language selection is not enabled yet.'); return; }
       const request = parseTutorQuestion(String(ctx.match ?? ''));
       if (!request) {
-        await ctx.reply(tutorLanguageHelp(ctx.from?.language_code));
+        const preference = parseTutorPreference(String(ctx.match ?? ''));
+        if (!preference) { await ctx.reply(tutorLanguageHelp(await this.interfaceLocale(ctx))); return; }
+        try {
+          const saved = await this.core.preferences(identity,{updateId:String(ctx.update.update_id),responseLanguage:preference.locale});
+          await ctx.reply(tutorCopy[saved.display].preferenceSaved.replace('{language}',tutorLocaleNames[saved.response]));
+        } catch(error) {
+          await ctx.reply(await this.tutorError(ctx,error,'aiUnavailable'));
+        }
         return;
       }
       try {
         await ctx.reply(await this.core.chat(identity, String(ctx.update.update_id), request.question, request.locale));
       } catch (error) {
-        await ctx.reply(this.tutorError(ctx, error, 'aiUnavailable'));
+        await ctx.reply(await this.tutorError(ctx, error, 'aiUnavailable'));
       }
     });
     this.bot.command('identity', async ctx => {
-      if (ctx.chat.type !== 'private') return;
-      await ctx.reply(tutorCopy[this.interfaceLocale(ctx)].identity.replace('{id}', String(ctx.from?.id)));
+      if (!this.identity(ctx)) return;
+      await ctx.reply(tutorCopy[await this.interfaceLocale(ctx)].identity.replace('{id}', String(ctx.from?.id)));
     });
     this.bot.command('link', async ctx => {
       const identity = this.identity(ctx);
       if (!identity) return;
       const code = String(ctx.match ?? '').trim();
       if (!/^[A-Za-z0-9_-]{43}$/.test(code)) {
-        await ctx.reply(tutorCopy[this.interfaceLocale(ctx)].badCode);
+        await ctx.reply(tutorCopy[await this.interfaceLocale(ctx)].badCode);
         return;
       }
       try {
         await this.core.link(identity, code);
       } catch (error) {
-        await ctx.reply(this.tutorError(ctx, error, 'linkUnavailable'));
+        await ctx.reply(await this.tutorError(ctx, error, 'linkUnavailable'));
         return;
       }
-      await ctx.reply(tutorCopy[this.interfaceLocale(ctx)].confirm.replace('{id}', identity.telegramUserId));
+      await ctx.reply(tutorCopy[await this.interfaceLocale(ctx)].confirm.replace('{id}', identity.telegramUserId));
     });
     this.bot.on('message:text', async ctx => {
       const identity = this.identity(ctx);
@@ -64,23 +71,26 @@ export class TelegramWebhookHandler {
       try {
         reply = await this.core.chat(identity, String(ctx.update.update_id), ctx.message.text);
       } catch (error) {
-        await ctx.reply(this.tutorError(ctx, error, 'aiUnavailable'));
+        await ctx.reply(await this.tutorError(ctx, error, 'aiUnavailable'));
         return;
       }
       await ctx.reply(reply); // Plain text, never untrusted HTML/Markdown.
     });
     this.bot.on('message', async ctx => {
       if (!this.identity(ctx)) return;
-      await ctx.reply(tutorCopy[this.interfaceLocale(ctx)].writtenOnly);
+      await ctx.reply(tutorCopy[await this.interfaceLocale(ctx)].writtenOnly);
     });
   }
 
-  private interfaceLocale(ctx: Context) {
-    return process.env.ZIVO_LANGUAGE_ENABLED === 'true' ? telegramTutorLocale(ctx.from?.language_code) : 'en';
+  private async interfaceLocale(ctx: Context): Promise<TutorLocale> {
+    const identity = this.identity(ctx);
+    if (process.env.ZIVO_LANGUAGE_ENABLED !== 'true' || !identity) return 'en';
+    try { return (await this.core.preferences(identity)).display; }
+    catch { return 'en'; } // Unlinked, unavailable or unreviewed locale: safe English.
   }
 
-  private tutorError(ctx: Context, error: unknown, fallback: 'aiUnavailable' | 'linkUnavailable') {
-    const locale = this.interfaceLocale(ctx);
+  private async tutorError(ctx: Context, error: unknown, fallback: 'aiUnavailable' | 'linkUnavailable') {
+    const locale = await this.interfaceLocale(ctx);
     return locale === 'en' && error instanceof CoreTutorError ? error.message : tutorCopy[locale][fallback];
   }
 

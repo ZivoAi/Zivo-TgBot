@@ -7,6 +7,7 @@ process.env.ZIVOPAL_API_URL = 'https://core.example.invalid';
 process.env.ZIVOPAL_AI_SERVICE_KEY = 'synthetic-service-key';
 process.env.LLM_PROVIDER = 'core';
 process.env.LOG_LEVEL = 'silent';
+delete process.env.ZIVO_LANGUAGE_ENABLED;
 const { CoreTutorClient, CoreTutorError } = require('../dist/clients/core-tutor');
 const { TelegramWebhookHandler } = require('../dist/telegram/webhook-handler');
 const { ZivoPalAuthClient } = require('../dist/clients/zivopal-auth');
@@ -26,6 +27,14 @@ async function main() {
   assert.deepEqual(JSON.parse(requests[0].options.body), { ...identity, updateId: '4', message: 'Synthetic question' });
   assert.equal(requests[0].options.redirect, 'error');
   assert.ok(requests[0].options.signal);
+  global.fetch = async (url,options) => {
+    assert.equal(String(url),'https://core.example.invalid/api/ai/internal/telegram/preferences');
+    assert.deepEqual(JSON.parse(options.body),{...identity,updateId:'12',responseLanguage:'nd'});
+    return new Response(JSON.stringify({preferences:{responseLanguage:'nd'},effective:{displayLanguage:'sn',responseLanguage:'en'}}),{status:200});
+  };
+  assert.deepEqual(await client.preferences(identity,{updateId:'12',responseLanguage:'nd'}),{requested:'nd',display:'sn',response:'en'});
+  global.fetch = async () => new Response(JSON.stringify({preferences:{responseLanguage:'nd'},effective:{displayLanguage:'unsupported',responseLanguage:'en'}}),{status:200});
+  await assert.rejects(client.preferences(identity),/Language settings could not be confirmed/);
   global.fetch = async () => new Response(JSON.stringify({
     reply: 'x'.repeat(5000), curriculumCoverage: 'unverified', requiresTeacherReview: true,
   }), { status: 200 });
@@ -44,6 +53,7 @@ async function main() {
   const replies = [], calls = [];
   handler.core = {
     link: async (i, code) => calls.push({ type: 'link', i, code }),
+    preferences: async (i,change) => { calls.push({type:'preferences',i,change}); return {requested:change?.responseLanguage ?? null,display:'sn',response:'en'}; },
     chat: async (i, updateId, text, language) => { calls.push({ type: 'chat', i, updateId, text, language }); return 'Synthetic tutor answer.'; },
   };
   handler.getBot().api.config.use(async (_prev, method, payload) => {
@@ -96,7 +106,19 @@ async function main() {
   await handler.handleUpdate(helpUpdate);
   assert.match(replies.at(-1).text, /Kuti ushandise Zivo AI/);
   assert.match(replies.at(-1).text, /\/language nd/);
-  console.log('PASS private multilingual command case preservation, group isolation and localized help');
+  const saveUpdate = update(10,'/language nd');
+  saveUpdate.message.entities = languageUpdate.message.entities;
+  await handler.handleUpdate(saveUpdate);
+  assert.deepEqual(calls.at(-1),{type:'preferences',i:identity,change:{updateId:'10',responseLanguage:'nd'}});
+  assert.match(replies.at(-1).text,/English/);
+  const resetUpdate=update(11,'/language default');
+  resetUpdate.message.entities=languageUpdate.message.entities;
+  await handler.handleUpdate(resetUpdate);
+  assert.deepEqual(calls.at(-1),{type:'preferences',i:identity,change:{updateId:'11',responseLanguage:null}});
+  handler.core.preferences=async()=>{throw new Error('Core unavailable');};
+  await handler.handleUpdate(helpUpdate);
+  assert.match(replies.at(-1).text,/Zivo AI private tutoring/);
+  console.log('PASS private multilingual command, persistent response preference, group isolation, linked menu and English fallback');
 
   const server = new Server();
   let handled = 0;
